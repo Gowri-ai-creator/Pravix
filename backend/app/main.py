@@ -5,10 +5,12 @@ Entry point for the backend API server.
 Run with: uvicorn backend.app.main:app --reload
 """
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from backend.app.core.config import settings
 
@@ -31,7 +33,6 @@ async def lifespan(app: FastAPI):
     from backend.app.db.init_db import init_database
     init_database()
     yield
-    # Shutdown logic (if needed) goes here
 
 
 # --- Create App ---
@@ -62,6 +63,13 @@ app.include_router(telemedicine_router)
 app.include_router(medications_router)
 app.include_router(reports_router)
 
+# --- Static File Serving for Audio & React Kiosk ---
+audio_static_dir = os.path.join("backend", "app", "static", "audio")
+os.makedirs(audio_static_dir, exist_ok=True)
+
+if os.path.exists("frontend_patient_react"):
+    app.mount("/kiosk", StaticFiles(directory="frontend_patient_react", html=True), name="kiosk")
+
 
 # --- Health Check ---
 @app.get("/", tags=["Health"])
@@ -73,4 +81,3 @@ async def health_check():
         "version": settings.API_VERSION,
         "description": settings.PROJECT_DESCRIPTION,
     }
-

@@ -1,0 +1,74 @@
+import React from 'react';
+
+export default function TelemedicineWait({ language, patient, onReset }) {
+  const handleDownloadPdf = () => {
+    if (!patient?.id) return;
+    window.open(`/reports/${patient.id}/pdf`, '_blank');
+  };
+
+  const texts = {
+    ta: {
+      title: "மருத்துவர் ஆலோசனை காத்திருப்பு அறை",
+      sub: "அரசு மருத்துவ மையம் — PRAVIX Telemedicine Desk",
+      statusMsg: "உங்கள் பதிவு வெற்றிகரமாக முடிந்தது. கடமை மருத்துவர் உங்களை அழைப்பார்.",
+      pdfBtn: "📄 மருத்துவ விஜய அறிக்கையைப் பதிவிறக்குக (Download PDF Report)",
+      resetBtn: "🔄 புதிய நோயாளி பதிவு (New Patient Registration)",
+    },
+    en: {
+      title: "Telemedicine Consultation Waiting Desk",
+      sub: "Government Primary Health Centre — PRAVIX Portal",
+      statusMsg: "Your triage record is active. A duty doctor will connect with your session shortly.",
+      pdfBtn: "📄 Download Clinical Visit PDF Report",
+      resetBtn: "🔄 Start New Patient Kiosk Session",
+    },
+    hi: {
+      title: "टेलीमेडिसिन परामर्श प्रतीक्षा कक्ष",
+      sub: "सरकारी प्राथमिक स्वास्थ्य केंद्र",
+      statusMsg: "आपका रिकॉर्ड सक्रिय है। डॉक्टर आपसे शीघ्र ही जुड़ेंगे।",
+      pdfBtn: "📄 रिपोर्ट डाउनलोड करें (PDF)",
+      resetBtn: "🔄 नया सत्र शुरू करें",
+    }
+  };
+
+  const t = texts[language] || texts.ta;
+
+  return (
+    <div className="max-w-2xl mx-auto py-8 px-4 text-center">
+      <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-8 space-y-6">
+        <div className="inline-block bg-tngov-lightblue p-4 rounded-full">
+          <span className="text-4xl animate-bounce inline-block">🏥</span>
+        </div>
+
+        <h2 className="text-2xl font-extrabold text-tngov-darkblue">
+          {t.title}
+        </h2>
+        <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">
+          {t.sub}
+        </p>
+
+        <div className="bg-tngov-lightgreen border border-tngov-green p-6 rounded-xl text-tngov-darkblue">
+          <span className="text-3xl block mb-2">✅</span>
+          <p className="text-lg font-bold">
+            {t.statusMsg}
+          </p>
+        </div>
+
+        <div className="space-y-4 pt-4">
+          <button
+            onClick={handleDownloadPdf}
+            className="w-full py-4 bg-tngov-green hover:bg-green-700 text-white font-extrabold text-lg rounded-xl shadow-lg flex items-center justify-center space-x-2 min-h-[52px]"
+          >
+            <span>{t.pdfBtn}</span>
+          </button>
+
+          <button
+            onClick={onReset}
+            className="w-full py-3 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-base rounded-xl transition-all"
+          >
+            {t.resetBtn}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

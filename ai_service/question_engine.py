@@ -4,10 +4,11 @@ PRAVIX — Dynamic Question Engine
 Generates intelligent follow-up questions based on currently extracted symptoms
 and previously answered questions in the interaction loop.
 
-Rule-based decision tree for clinical triage safety.
+Rule-based decision tree for clinical triage safety, enhanced with TTS audio generation.
 """
 
 from typing import Dict, Any, List
+from ai_service.text_to_speech import generate_speech_audio
 
 
 # --- Dynamic Question Repository ---
@@ -50,6 +51,17 @@ QUESTIONS_REPO = {
 }
 
 
+def _build_response(q_id: str, lang: str) -> Dict[str, Any]:
+    text = QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"])
+    audio_url = generate_speech_audio(text, language=lang)
+    return {
+        "question_id": q_id,
+        "question": text,
+        "audio_url": audio_url,
+        "is_complete": False,
+    }
+
+
 def get_next_question(
     extracted_symptoms_data: Dict[str, Any],
     asked_question_ids: List[str],
@@ -65,6 +77,7 @@ def get_next_question(
       {
         "question_id": str,
         "question": str,
+        "audio_url": str,
         "is_complete": bool
       }
     """
@@ -77,71 +90,38 @@ def get_next_question(
         return {
             "question_id": "complete",
             "question": "",
+            "audio_url": "",
             "is_complete": True,
         }
 
     # Rule 1: Red flag check for chest pain
     if "chest_pain" in symptoms and "ask_chest_pain_details" not in asked_question_ids:
-        q_id = "ask_chest_pain_details"
-        return {
-            "question_id": q_id,
-            "question": QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"]),
-            "is_complete": False,
-        }
+        return _build_response("ask_chest_pain_details", lang)
 
     # Rule 2: If fever present, check breathing/cough
     if "fever" in symptoms:
         if "shortness_of_breath" not in symptoms and "ask_breathing" not in asked_question_ids:
-            q_id = "ask_breathing"
-            return {
-                "question_id": q_id,
-                "question": QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"]),
-                "is_complete": False,
-            }
+            return _build_response("ask_breathing", lang)
         if "cough" not in symptoms and "ask_cough" not in asked_question_ids:
-            q_id = "ask_cough"
-            return {
-                "question_id": q_id,
-                "question": QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"]),
-                "is_complete": False,
-            }
+            return _build_response("ask_cough", lang)
         if "ask_fever_chills" not in asked_question_ids:
-            q_id = "ask_fever_chills"
-            return {
-                "question_id": q_id,
-                "question": QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"]),
-                "is_complete": False,
-            }
+            return _build_response("ask_fever_chills", lang)
 
     # Rule 3: If cough present, ask cough type
     if "cough" in symptoms and "ask_cough_type" not in asked_question_ids:
-        q_id = "ask_cough_type"
-        return {
-            "question_id": q_id,
-            "question": QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"]),
-            "is_complete": False,
-        }
+        return _build_response("ask_cough_type", lang)
 
     # Rule 4: If vomiting present
     if "vomiting" in symptoms and "ask_vomiting_fluids" not in asked_question_ids:
-        q_id = "ask_vomiting_fluids"
-        return {
-            "question_id": q_id,
-            "question": QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"]),
-            "is_complete": False,
-        }
+        return _build_response("ask_vomiting_fluids", lang)
 
     # Default Rule: General follow-up
     if "general_followup" not in asked_question_ids:
-        q_id = "general_followup"
-        return {
-            "question_id": q_id,
-            "question": QUESTIONS_REPO[q_id].get(lang, QUESTIONS_REPO[q_id]["en"]),
-            "is_complete": False,
-        }
+        return _build_response("general_followup", lang)
 
     return {
         "question_id": "complete",
         "question": "",
+        "audio_url": "",
         "is_complete": True,
     }
