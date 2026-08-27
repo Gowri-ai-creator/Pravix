@@ -24,6 +24,7 @@ from backend.app.api.doctors import router as doctors_router
 from backend.app.api.telemedicine import router as telemedicine_router
 from backend.app.api.medications import router as medications_router
 from backend.app.api.reports import router as reports_router
+from backend.app.api.voice import router as voice_router
 
 
 # --- Lifespan (startup/shutdown) ---
@@ -62,6 +63,7 @@ app.include_router(doctors_router)
 app.include_router(telemedicine_router)
 app.include_router(medications_router)
 app.include_router(reports_router)
+app.include_router(voice_router)
 
 # --- Static File Serving for Audio & React Kiosk ---
 audio_static_dir = os.path.join("backend", "app", "static", "audio")

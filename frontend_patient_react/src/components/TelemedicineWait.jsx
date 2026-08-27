@@ -1,6 +1,16 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import useVoiceAnnounce from '../hooks/useVoiceAnnounce';
+
+/**
+ * Telemedicine waiting screen with spoken status updates.
+ *
+ * On mount, speaks the waiting message aloud.
+ * Re-announces every ~60 seconds if the patient is still on this screen.
+ */
 
 export default function TelemedicineWait({ language, patient, onReset }) {
+  const intervalRef = useRef(null);
+
   const handleDownloadPdf = () => {
     if (!patient?.id) return;
     window.open(`/reports/${patient.id}/pdf`, '_blank');
@@ -13,6 +23,7 @@ export default function TelemedicineWait({ language, patient, onReset }) {
       statusMsg: "உங்கள் பதிவு வெற்றிகரமாக முடிந்தது. கடமை மருத்துவர் உங்களை அழைப்பார்.",
       pdfBtn: "📄 மருத்துவ விஜய அறிக்கையைப் பதிவிறக்குக (Download PDF Report)",
       resetBtn: "🔄 புதிய நோயாளி பதிவு (New Patient Registration)",
+      waitAnnounce: "நீங்கள் வரிசையில் உள்ளீர்கள். மருத்துவர் உங்களை விரைவில் அழைப்பார். தயவுசெய்து காத்திருங்கள்.",
     },
     en: {
       title: "Telemedicine Consultation Waiting Desk",
@@ -20,6 +31,7 @@ export default function TelemedicineWait({ language, patient, onReset }) {
       statusMsg: "Your triage record is active. A duty doctor will connect with your session shortly.",
       pdfBtn: "📄 Download Clinical Visit PDF Report",
       resetBtn: "🔄 Start New Patient Kiosk Session",
+      waitAnnounce: "You are in the queue. A duty doctor will connect with you shortly. Please wait.",
     },
     hi: {
       title: "टेलीमेडिसिन परामर्श प्रतीक्षा कक्ष",
@@ -27,10 +39,29 @@ export default function TelemedicineWait({ language, patient, onReset }) {
       statusMsg: "आपका रिकॉर्ड सक्रिय है। डॉक्टर आपसे शीघ्र ही जुड़ेंगे।",
       pdfBtn: "📄 रिपोर्ट डाउनलोड करें (PDF)",
       resetBtn: "🔄 नया सत्र शुरू करें",
+      waitAnnounce: "आप कतार में हैं। डॉक्टर शीघ्र ही आपसे जुड़ेंगे। कृपया प्रतीक्षा करें।",
     }
   };
 
   const t = texts[language] || texts.ta;
+
+  // Speak initial waiting message on mount
+  const { isSpeaking, replay, speak } = useVoiceAnnounce({
+    text: t.waitAnnounce,
+    language,
+    enabled: true,
+  });
+
+  // Re-announce every 60 seconds
+  useEffect(() => {
+    intervalRef.current = setInterval(() => {
+      speak(t.waitAnnounce, language);
+    }, 60000);
+
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, [language]);
 
   return (
     <div className="max-w-2xl mx-auto py-8 px-4 text-center">
@@ -52,6 +83,16 @@ export default function TelemedicineWait({ language, patient, onReset }) {
             {t.statusMsg}
           </p>
         </div>
+
+        {/* Voice replay */}
+        <button
+          type="button"
+          onClick={replay}
+          className="text-sm font-bold text-tngov-blue hover:underline flex items-center justify-center space-x-1 mx-auto"
+        >
+          <span className={isSpeaking ? 'animate-pulse' : ''}>🔊</span>
+          <span>{language === 'ta' ? 'மீண்டும் கேளுங்கள்' : 'Replay announcement'}</span>
+        </button>
 
         <div className="space-y-4 pt-4">
           <button

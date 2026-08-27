@@ -1,4 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import useVoiceCapture from '../hooks/useVoiceCapture';
+import useVoiceAnnounce from '../hooks/useVoiceAnnounce';
+import VoiceNumberConfirm from './VoiceNumberConfirm';
+
+/**
+ * Voice-driven patient registration.
+ *
+ * Flow: speak name → capture → speak age → capture + confirm → speak gender
+ * → capture → speak phone → capture + confirm → submit.
+ *
+ * Manual fields remain visible as fallback. Voice and manual both write to the
+ * same React state variables — single source of truth per field.
+ *
+ * Bug Fix 2: sends `contact` (not `phone`) in the registration payload to
+ * match backend PatientCreate schema.
+ */
+
+// Voice flow steps for new registration
+const VOICE_STEPS = ['name', 'age', 'gender', 'phone', 'done'];
 
 export default function PatientEntry({ language, patient, setPatient, onNext }) {
   const [isExisting, setIsExisting] = useState(false);
@@ -6,14 +25,25 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
   const [name, setName] = useState(patient?.name || '');
   const [age, setAge] = useState(patient?.age || '');
   const [gender, setGender] = useState(patient?.gender || 'male');
-  const [phone, setPhone] = useState(patient?.phone || '');
+  const [phone, setPhone] = useState(patient?.contact || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Voice flow state
+  const [voiceStep, setVoiceStep] = useState('name');
+  const [voiceActive, setVoiceActive] = useState(true);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [pendingValue, setPendingValue] = useState(null);
+  const stepStartedRef = useRef(false);
+
+  const { speak } = useVoiceAnnounce({ language, enabled: false });
+  const voiceText = useVoiceCapture({ language, mode: 'text' });
+  const voiceNum = useVoiceCapture({ language, mode: 'number' });
 
   const labels = {
     ta: {
       title: "நோயாளி விவரங்கள் பதிவு",
-      sub: "புதிய பதிவு அல்லது现有 அடையாள எண் உள்ளீடு",
+      sub: "புதிய பதிவு அல்லது அடையாள எண் உள்ளீடு",
       newBtn: "புதிய நோயாளி பதிவு",
       existingBtn: "ஏற்கனவே உள்ள ID மூலம் உள்நுழைக",
       name: "முழு பெயர் (Full Name)",
@@ -26,6 +56,13 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
       idInput: "நோயாளி அடையாள எண் (Patient ID)",
       submitNew: "பதிவு செய்க ➔",
       submitExisting: "தேடுக ➔",
+      // Voice prompts
+      askName: "வணக்கம்! உங்கள் பெயரை சொல்லுங்கள்.",
+      askAge: "உங்கள் வயது என்ன?",
+      askGender: "உங்கள் பாலினம் சொல்லுங்கள். ஆண், பெண், அல்லது மற்றவை?",
+      askPhone: "உங்கள் கைபேசி எண்ணை சொல்லுங்கள்.",
+      voiceStatus: "🎙️ குரல் பதிவு செயலில்",
+      tapToSpeak: "மைக்கை அமுக்கி பேசவும்",
     },
     en: {
       title: "Patient Registration & Identification",
@@ -42,6 +79,12 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
       idInput: "Enter Patient ID",
       submitNew: "Register & Continue ➔",
       submitExisting: "Lookup Patient ➔",
+      askName: "Hello! Please say your full name.",
+      askAge: "What is your age?",
+      askGender: "What is your gender? Say male, female, or other.",
+      askPhone: "Please say your phone number.",
+      voiceStatus: "🎙️ Voice capture active",
+      tapToSpeak: "Tap microphone to speak",
     },
     hi: {
       title: "मरीज़ पंजीकरण और पहचान",
@@ -58,11 +101,139 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
       idInput: "मरीज़ आईडी दर्ज करें",
       submitNew: "पंजीकरण करें ➔",
       submitExisting: "खोजें ➔",
+      askName: "नमस्ते! अपना पूरा नाम बोलें।",
+      askAge: "आपकी आयु क्या है?",
+      askGender: "अपना लिंग बताएं। पुरुष, महिला, या अन्य?",
+      askPhone: "अपना फ़ोन नंबर बोलें।",
+      voiceStatus: "🎙️ वॉयस कैप्चर सक्रिय",
+      tapToSpeak: "बोलने के लिए माइक दबाएं",
     }
   };
 
   const l = labels[language] || labels.ta;
 
+  // Gender word matching
+  const genderMap = {
+    male: ['male', 'ஆண்', 'ஆண', 'पुरुष', 'man', 'boy'],
+    female: ['female', 'பெண்', 'பெண', 'महिला', 'woman', 'girl'],
+    other: ['other', 'மற்றவை', 'अन्य'],
+  };
+
+  // ---- Voice flow: prompt the current step ----
+  useEffect(() => {
+    if (!voiceActive || isExisting) return;
+
+    const promptMap = {
+      name: l.askName,
+      age: l.askAge,
+      gender: l.askGender,
+      phone: l.askPhone,
+    };
+
+    if (promptMap[voiceStep] && !stepStartedRef.current) {
+      stepStartedRef.current = true;
+      speak(promptMap[voiceStep], language);
+
+      // Start mic after TTS plays
+      const timer = setTimeout(() => {
+        if (voiceStep === 'age') {
+          voiceNum.start();
+        } else {
+          voiceText.start();
+        }
+      }, 2500);
+
+      return () => clearTimeout(timer);
+    }
+  }, [voiceStep, voiceActive, isExisting]);
+
+  // ---- Process voice results per step ----
+
+  // Name capture
+  useEffect(() => {
+    if (voiceStep !== 'name' || !voiceText.transcript) return;
+    const captured = voiceText.transcript.trim();
+    if (captured) {
+      setName(captured); // writes to same state as manual input
+      stepStartedRef.current = false;
+      setVoiceStep('age');
+    }
+  }, [voiceText.transcript, voiceStep]);
+
+  // Age capture (number mode)
+  useEffect(() => {
+    if (voiceStep !== 'age' || voiceNum.parsedNumber == null) return;
+    if (voiceNum.parsedNumber !== null) {
+      const ageVal = Math.round(voiceNum.parsedNumber);
+      setAge(String(ageVal)); // same state as manual
+      setPendingValue(ageVal);
+      setShowConfirm(true);
+    }
+  }, [voiceNum.parsedNumber, voiceStep]);
+
+  // Gender capture
+  useEffect(() => {
+    if (voiceStep !== 'gender' || !voiceText.transcript) return;
+    const spoken = voiceText.transcript.trim().toLowerCase();
+    const words = spoken.split(/\s+/);
+
+    for (const [gVal, gWords] of Object.entries(genderMap)) {
+      if (words.some(w => gWords.includes(w))) {
+        setGender(gVal); // same state as dropdown
+        stepStartedRef.current = false;
+        setVoiceStep('phone');
+        return;
+      }
+    }
+    // Didn't match — re-prompt
+    stepStartedRef.current = false;
+  }, [voiceText.transcript, voiceStep]);
+
+  // Phone capture
+  useEffect(() => {
+    if (voiceStep !== 'phone' || !voiceText.transcript) return;
+    const spoken = voiceText.transcript.trim();
+    // Strip non-digits from spoken phone
+    const digits = spoken.replace(/\D/g, '');
+    if (digits.length >= 5) {
+      setPhone(digits); // same state as manual input
+      setPendingValue(digits);
+      setShowConfirm(true);
+    }
+  }, [voiceText.transcript, voiceStep]);
+
+  // ---- Confirmation handlers ----
+  const handleConfirm = (val) => {
+    setShowConfirm(false);
+    setPendingValue(null);
+    stepStartedRef.current = false;
+
+    if (voiceStep === 'age') {
+      setAge(String(val));
+      setVoiceStep('gender');
+    } else if (voiceStep === 'phone') {
+      setPhone(String(val));
+      setVoiceStep('done');
+    }
+  };
+
+  const handleReject = () => {
+    setShowConfirm(false);
+    setPendingValue(null);
+    stepStartedRef.current = false;
+    // re-prompt same step by resetting
+  };
+
+  const handleManualOverride = (val) => {
+    // Writes to the SAME state variable
+    if (voiceStep === 'age') {
+      setAge(String(val));
+    } else if (voiceStep === 'phone') {
+      setPhone(String(val));
+    }
+  };
+
+  // ---- Submission handlers ----
   const handleNewRegistration = async (e) => {
     e.preventDefault();
     if (!name || !age || !phone) {
@@ -81,7 +252,7 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
           name,
           age: parseInt(age, 10),
           gender,
-          phone,
+          contact: phone,          // Bug Fix 2: was `phone`, backend expects `contact`
           language_pref: language
         })
       });
@@ -125,6 +296,9 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
     }
   };
 
+  // Determine which field is actively being voice-captured
+  const activeVoiceField = voiceActive && !isExisting ? voiceStep : null;
+
   return (
     <div className="max-w-2xl mx-auto py-8 px-4">
       <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-6 md:p-8">
@@ -163,9 +337,21 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
           </div>
         )}
 
+        {/* Voice status indicator */}
+        {voiceActive && !isExisting && voiceStep !== 'done' && (
+          <div className="mb-4 p-3 bg-tngov-lightgreen border border-tngov-green rounded-xl flex items-center space-x-2">
+            <span className="text-xl animate-pulse">🎙️</span>
+            <span className="text-sm font-bold text-tngov-green">{l.voiceStatus}</span>
+            {(voiceText.isListening || voiceNum.isListening) && (
+              <span className="text-xs font-semibold text-green-700 animate-pulse ml-auto">{l.tapToSpeak}</span>
+            )}
+          </div>
+        )}
+
         {!isExisting ? (
           <form onSubmit={handleNewRegistration} className="space-y-4">
-            <div>
+            {/* Name field */}
+            <div className={activeVoiceField === 'name' ? 'ring-2 ring-tngov-green rounded-lg p-1' : ''}>
               <label className="block text-sm font-bold text-tngov-darkblue mb-1">{l.name}</label>
               <input
                 type="text"
@@ -178,7 +364,8 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div>
+              {/* Age field */}
+              <div className={activeVoiceField === 'age' ? 'ring-2 ring-tngov-green rounded-lg p-1' : ''}>
                 <label className="block text-sm font-bold text-tngov-darkblue mb-1">{l.age}</label>
                 <input
                   type="number"
@@ -192,7 +379,8 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
                 />
               </div>
 
-              <div>
+              {/* Gender field */}
+              <div className={activeVoiceField === 'gender' ? 'ring-2 ring-tngov-green rounded-lg p-1' : ''}>
                 <label className="block text-sm font-bold text-tngov-darkblue mb-1">{l.gender}</label>
                 <select
                   value={gender}
@@ -206,7 +394,8 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
               </div>
             </div>
 
-            <div>
+            {/* Phone field */}
+            <div className={activeVoiceField === 'phone' ? 'ring-2 ring-tngov-green rounded-lg p-1' : ''}>
               <label className="block text-sm font-bold text-tngov-darkblue mb-1">{l.phone}</label>
               <input
                 type="tel"
@@ -217,6 +406,28 @@ export default function PatientEntry({ language, patient, setPatient, onNext }) 
                 className="w-full px-4 py-3 rounded-lg border-2 border-slate-300 focus:border-tngov-blue text-lg"
               />
             </div>
+
+            {/* Number confirmation overlay */}
+            {showConfirm && voiceStep === 'age' && (
+              <VoiceNumberConfirm
+                value={pendingValue}
+                language={language}
+                fieldLabel={l.age}
+                onConfirm={handleConfirm}
+                onReject={handleReject}
+                onManualOverride={handleManualOverride}
+              />
+            )}
+            {showConfirm && voiceStep === 'phone' && (
+              <VoiceNumberConfirm
+                value={pendingValue}
+                language={language}
+                fieldLabel={l.phone}
+                onConfirm={handleConfirm}
+                onReject={handleReject}
+                onManualOverride={(val) => setPhone(String(val))}
+              />
+            )}
 
             <button
               type="submit"

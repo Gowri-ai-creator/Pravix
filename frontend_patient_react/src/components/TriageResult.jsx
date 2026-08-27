@@ -1,4 +1,14 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import useVoiceAnnounce from '../hooks/useVoiceAnnounce';
+
+/**
+ * Triage result screen with spoken output.
+ *
+ * On mount, speaks the risk level and recommended action aloud in the
+ * patient's language via useVoiceAnnounce. Visual color-coded banner
+ * remains unchanged — voice is additive, not a replacement, since this
+ * is critical safety information the patient should both see and hear.
+ */
 
 export default function TriageResult({ language, patient, triageResult, onNext }) {
   const riskLevel = triageResult?.risk_level || 'GREEN';
@@ -52,6 +62,18 @@ export default function TriageResult({ language, patient, triageResult, onNext }
   };
 
   const currentConfig = riskConfig[riskLevel] || riskConfig.GREEN;
+  const title = currentConfig.title[language] || currentConfig.title.ta;
+  const action = currentConfig.action[language] || currentConfig.action.ta;
+
+  // Build the spoken text combining risk level + action
+  const spokenText = `${title}. ${action}`;
+
+  // Speak on mount via useVoiceAnnounce
+  const { isSpeaking, replay } = useVoiceAnnounce({
+    text: spokenText,
+    language,
+    enabled: true,
+  });
 
   return (
     <div className="max-w-2xl mx-auto py-8 px-4">
@@ -65,10 +87,19 @@ export default function TriageResult({ language, patient, triageResult, onNext }
                 RISK LEVEL: {riskLevel}
               </span>
               <h2 className="text-xl md:text-2xl font-extrabold mt-1">
-                {currentConfig.title[language] || currentConfig.title.ta}
+                {title}
               </h2>
             </div>
           </div>
+          {/* Replay TTS button */}
+          <button
+            type="button"
+            onClick={replay}
+            className="p-2 rounded-full bg-white/20 hover:bg-white/30 transition-all"
+            title="Replay voice"
+          >
+            <span className={`text-2xl ${isSpeaking ? 'animate-pulse' : ''}`}>🔊</span>
+          </button>
         </div>
 
         {/* Triage Details Body */}
@@ -78,7 +109,7 @@ export default function TriageResult({ language, patient, triageResult, onNext }
               பரிந்துரைக்கப்பட்ட நடவடிக்கை (Recommended Clinical Action):
             </h4>
             <p className="text-lg font-bold text-slate-800">
-              {currentConfig.action[language] || currentConfig.action.ta}
+              {action}
             </p>
           </div>
 

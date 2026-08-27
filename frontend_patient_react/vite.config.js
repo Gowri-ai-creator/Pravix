@@ -12,7 +12,8 @@ export default defineConfig({
       '/symptoms': 'http://localhost:8000',
       '/triage': 'http://localhost:8000',
       '/reports': 'http://localhost:8000',
-      '/telemedicine': 'http://localhost:8000'
+      '/telemedicine': 'http://localhost:8000',
+      '/voice': 'http://localhost:8000'
     }
   }
 })
